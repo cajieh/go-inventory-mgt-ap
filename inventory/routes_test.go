@@ -119,20 +119,6 @@ func TestFilteredSortedPage(t *testing.T) {
 	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", path, "", 200))
 }
 
-func TestInvalidFiltersAndSort(t *testing.T) {
-	router, _ := setup(t)
-	for _, query := range []string{"min_stock=", "min_stock=-1", "min_stock=1.5", "min_stock=abc"} {
-		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
-		require.JSONEq(t, `{"code":400,"error":"min_stock must be a nonnegative integer"}`, got)
-	}
-	for _, query := range []string{"sort_by=unknown", "sort_by=price+desc", "sort_by="} {
-		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
-		require.JSONEq(t, `{"code":400,"error":"sort_by must be id, name, stock, or price"}`, got)
-	}
-	got := request(t, router, "GET", collectionPath+"?sort_by=name&order=sideways", "", 400)
-	require.JSONEq(t, `{"code":400,"error":"order must be asc or desc"}`, got)
-}
-
 func TestListPagination(t *testing.T) {
 	router, mock := setup(t)
 	mock.ExpectQuery(listSQL + " LIMIT $1").WithArgs(1).
@@ -150,15 +136,24 @@ func TestListPagination(t *testing.T) {
 	require.JSONEq(t, "[]", request(t, router, "GET", collectionPath+"?offset=100", "", 200))
 }
 
-func TestInvalidPagination(t *testing.T) {
-	router, _ := setup(t)
-	for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=1.5", "limit=abc", "limit=99999999999999999999"} {
-		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
-		require.JSONEq(t, `{"code":400,"error":"limit must be a positive integer"}`, got)
-	}
-	for _, query := range []string{"offset=", "offset=-1", "offset=abc", "limit=5&offset=1.5"} {
-		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
-		require.JSONEq(t, `{"code":400,"error":"offset must be a nonnegative integer"}`, got)
+func TestInvalidListParameters(t *testing.T) {
+	for _, tc := range []struct {
+		queries []string
+		message string
+	}{
+		{[]string{"min_stock=", "min_stock=-1", "min_stock=1.5", "min_stock=abc"}, "min_stock must be a nonnegative integer"},
+		{[]string{"sort_by=unknown", "sort_by=price+desc", "sort_by="}, "sort_by must be id, name, stock, or price"},
+		{[]string{"sort_by=name&order=sideways"}, "order must be asc or desc"},
+		{[]string{"limit=", "limit=0", "limit=-1", "limit=1.5", "limit=abc", "limit=99999999999999999999"}, "limit must be a positive integer"},
+		{[]string{"offset=", "offset=-1", "offset=abc", "limit=5&offset=1.5"}, "offset must be a nonnegative integer"},
+	} {
+		for _, query := range tc.queries {
+			t.Run(query, func(t *testing.T) {
+				router, _ := setup(t)
+				got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
+				require.JSONEq(t, `{"code":400,"error":"`+tc.message+`"}`, got)
+			})
+		}
 	}
 }
 
@@ -228,7 +223,6 @@ func TestInvalidID(t *testing.T) {
 }
 
 func TestInvalidBody(t *testing.T) {
-	router, _ := setup(t)
 	for name, payload := range map[string]string{
 		"empty":            "",
 		"malformed":        "{",
@@ -244,6 +238,7 @@ func TestInvalidBody(t *testing.T) {
 		"price overflow":   `{"name":"A","stock":1,"price":10000000000}`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			router, _ := setup(t)
 			for method, path := range map[string]string{"POST": collectionPath, "PUT": itemPath} {
 				got := request(t, router, method, path, payload, 400)
 				var problem errorResponse

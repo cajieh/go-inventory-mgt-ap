@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -10,11 +11,16 @@ import (
 
 func NewRouter(db *gorm.DB) *gin.Engine {
 	router := gin.New()
+	// The API is served directly. Ignore client-supplied forwarding headers.
+	if err := router.SetTrustedProxies(nil); err != nil {
+		panic(err)
+	}
 	router.HandleMethodNotAllowed = true
 	router.RedirectTrailingSlash = false
 	router.Use(gin.Logger(), gin.CustomRecovery(func(c *gin.Context, _ any) {
 		internalError(c)
 	}))
+	router.Use(newIPLimiter(time.Now).middleware)
 	router.NoRoute(func(c *gin.Context) {
 		jsonError(c, http.StatusNotFound, "Route not found")
 	})

@@ -37,6 +37,28 @@ The server migrates the table and adds 20 sample items only if the table is empt
 
 POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
 
+## Rate limiting
+
+Each client IP can send a burst of five requests across all endpoints. The server restores one request per second, up to five. A request that exceeds the limit returns `429 Too Many Requests` before reaching the inventory handler. Wait at least one second before retrying.
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 1
+Content-Type: application/json; charset=utf-8
+
+{"code":429,"error":"Too many requests"}
+```
+
+After five idle seconds, try six quick requests to see the limit in action.
+
+```sh
+for i in 1 2 3 4 5 6; do
+  curl -sS -o /dev/null -w '%{http_code}\n' 'http://localhost:8080/api/v1/inventory?limit=1'
+done
+```
+
+The server uses the direct connection's IP address and ignores forwarding headers. Clients sharing an IP address or reverse proxy share a limit. Each server process tracks its own limits in memory and resets them on restart.
+
 ## Filtering and sorting
 
 Use these optional query parameters on `GET /api/v1/inventory`. When both filters are present, items must match both. The API filters and sorts the results before applying pagination.
