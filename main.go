@@ -8,7 +8,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// TODO: Create a struct for Item here
+type Item struct {
+	ID    string  `gorm:"type:uuid;primaryKey" json:"id"`
+	Name  string  `json:"name"`
+	Stock int     `json:"stock"`
+	Price float64 `gorm:"type:numeric(12,2)" json:"price"`
+}
 
 var DB *gorm.DB
 
@@ -16,6 +21,7 @@ var DB *gorm.DB
 func initDatabase() {
 	var err error
 	// TODO: Add your PostgreSQL connection string here (dsn) to connect to your database
+	dsn := "host=localhost user=cajieh password='' dbname=inventory_db port=5432 sslmode=disable"
 
 	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
