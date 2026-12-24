@@ -25,7 +25,7 @@ const (
 	body           = `{"name":"Laptop","stock":10,"price":999.99}`
 	itemJSON       = `{"id":"` + itemID + `","name":"Laptop","stock":10,"price":999.99}`
 
-	listSQL   = `SELECT * FROM "items" ORDER BY id ASC`
+	listSQL   = `SELECT * FROM "items" ORDER BY "id"`
 	getSQL    = `SELECT * FROM "items" WHERE id = $1`
 	createSQL = `INSERT INTO "items" ("id","name","stock","price") VALUES ($1,$2,$3,$4) RETURNING *`
 	updateSQL = `UPDATE "items" SET "name"=$1,"stock"=$2,"price"=$3 WHERE "id" = $4 RETURNING *`
@@ -82,6 +82,55 @@ func TestListAndGet(t *testing.T) {
 
 	mock.ExpectQuery(getSQL).WithArgs(itemID).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
 	require.JSONEq(t, itemJSON, request(t, router, "GET", itemPath, "", 200))
+}
+
+func TestListFilters(t *testing.T) {
+	router, mock := setup(t)
+	mock.ExpectQuery(`SELECT * FROM "items" WHERE stock >= $1 ORDER BY "id"`).
+		WithArgs(0).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", collectionPath+"?min_stock=0", "", 200))
+
+	mock.ExpectQuery(`SELECT * FROM "items" WHERE strpos(lower(name), lower($1)) > 0 ORDER BY "id"`).
+		WithArgs("50%_off").WillReturnRows(rows())
+	require.JSONEq(t, "[]", request(t, router, "GET", collectionPath+"?name=50%25_off", "", 200))
+}
+
+func TestListSorting(t *testing.T) {
+	router, mock := setup(t)
+	for _, tc := range []struct{ query, order string }{
+		{"sort_by=name", `"name",id ASC`},
+		{"sort_by=stock&order=DESC", `"stock" DESC,id ASC`},
+		{"sort_by=price&order=asc", `"price",id ASC`},
+		{"order=desc", `"id" DESC`},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			mock.ExpectQuery(`SELECT * FROM "items" ORDER BY ` + tc.order).WillReturnRows(rows())
+			require.JSONEq(t, "[]", request(t, router, "GET", collectionPath+"?"+tc.query, "", 200))
+		})
+	}
+}
+
+func TestFilteredSortedPage(t *testing.T) {
+	router, mock := setup(t)
+	mock.ExpectQuery(`SELECT * FROM "items" WHERE stock >= $1 AND strpos(lower(name), lower($2)) > 0
+		ORDER BY "price" DESC,id ASC LIMIT $3 OFFSET $4`).
+		WithArgs(10, "LAP", 5, 2).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	path := collectionPath + "?name=LAP&min_stock=10&sort_by=price&order=desc&limit=5&offset=2"
+	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", path, "", 200))
+}
+
+func TestInvalidFiltersAndSort(t *testing.T) {
+	router, _ := setup(t)
+	for _, query := range []string{"min_stock=", "min_stock=-1", "min_stock=1.5", "min_stock=abc"} {
+		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
+		require.JSONEq(t, `{"code":400,"error":"min_stock must be a nonnegative integer"}`, got)
+	}
+	for _, query := range []string{"sort_by=unknown", "sort_by=price+desc", "sort_by="} {
+		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
+		require.JSONEq(t, `{"code":400,"error":"sort_by must be id, name, stock, or price"}`, got)
+	}
+	got := request(t, router, "GET", collectionPath+"?sort_by=name&order=sideways", "", 400)
+	require.JSONEq(t, `{"code":400,"error":"order must be asc or desc"}`, got)
 }
 
 func TestListPagination(t *testing.T) {

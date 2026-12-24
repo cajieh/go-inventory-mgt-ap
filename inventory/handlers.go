@@ -45,9 +45,46 @@ func readItem(c *gin.Context) (Item, bool) {
 	return Item{}, false
 }
 
+func readSort(c *gin.Context) (clause.OrderByColumn, bool) {
+	field := c.DefaultQuery("sort_by", "id")
+	switch field {
+	case "id", "name", "stock", "price":
+	default:
+		jsonError(c, http.StatusBadRequest, "sort_by must be id, name, stock, or price")
+		return clause.OrderByColumn{}, false
+	}
+	order := strings.ToLower(c.DefaultQuery("order", "asc"))
+	if order != "asc" && order != "desc" {
+		jsonError(c, http.StatusBadRequest, "order must be asc or desc")
+		return clause.OrderByColumn{}, false
+	}
+	return clause.OrderByColumn{Column: clause.Column{Name: field}, Desc: order == "desc"}, true
+}
+
 func (h handler) list(c *gin.Context) {
-	// Use a unique sort key so consecutive pages have a predictable order.
-	query := h.db.WithContext(c.Request.Context()).Order("id ASC")
+	sort, ok := readSort(c)
+	if !ok {
+		return
+	}
+	query := h.db.WithContext(c.Request.Context()).Order(sort)
+	if sort.Column.Name != "id" {
+		// Break ties consistently across pages.
+		query = query.Order("id ASC")
+	}
+
+	if raw, ok := c.GetQuery("min_stock"); ok {
+		minStock, err := strconv.Atoi(raw)
+		if err != nil || minStock < 0 {
+			jsonError(c, http.StatusBadRequest, "min_stock must be a nonnegative integer")
+			return
+		}
+		query = query.Where("stock >= ?", minStock)
+	}
+	if name := strings.TrimSpace(c.Query("name")); name != "" {
+		// Match literal substrings, including % and _ in product names.
+		query = query.Where("strpos(lower(name), lower(?)) > 0", name)
+	}
+
 	if raw, ok := c.GetQuery("limit"); ok {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit <= 0 {

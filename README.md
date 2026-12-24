@@ -37,9 +37,34 @@ The server migrates the table and adds 20 sample items only if the table is empt
 
 POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
 
+## Filtering and sorting
+
+Use these optional query parameters on `GET /api/v1/inventory`. When both filters are present, items must match both. The API filters and sorts the results before applying pagination.
+
+| Parameter | Behavior |
+| --- | --- |
+| `name` | Matches part of the item name, ignoring case. For example, `phone` matches both Smartphone and Headphones. |
+| `min_stock` | Includes items with at least this many units in stock. Accepts nonnegative integers. |
+| `sort_by` | Sorts by `name`, `stock`, `price`, or `id` (default). |
+| `order` | Uses `asc` (default) for ascending or `desc` for descending. |
+
+Items with equal sort values appear in ascending UUID order. If no items match, the API returns an empty array. Invalid stock thresholds, sort fields, and directions return `400 Bad Request`.
+
+Find items whose names contain “phone” and have at least 10 units in stock, starting with the most expensive.
+
+```sh
+curl -i 'http://localhost:8080/api/v1/inventory?name=phone&min_stock=10&sort_by=price&order=desc'
+```
+
+Get the five items with the lowest stock.
+
+```sh
+curl -i 'http://localhost:8080/api/v1/inventory?sort_by=stock&order=asc&limit=5'
+```
+
 ## Pagination
 
-`GET /api/v1/inventory` returns items in ascending UUID order. Use `limit` to set the maximum number of items and `offset` to skip items from the start. Both parameters are optional. Without a limit, the server returns all remaining items. The default offset is zero.
+Use `limit` to set the maximum number of items and `offset` to skip items from the start. Both parameters are optional. Without a limit, the server returns all remaining items. The default offset is zero.
 
 Request the first five items, then the next five.
 
