@@ -11,11 +11,25 @@ createdb inventory_db
 go mod download
 ```
 
-The default connection uses PostgreSQL on `localhost:5432`, database `inventory_db`, user `cajieh`, an empty password, and SSL disabled. To use a different connection, set `DATABASE_URL` before starting the server. For example, to use your local account over TCP, run
+For a new checkout, copy the configuration template and edit `.env` to match your PostgreSQL setup. The copy command leaves any existing file in place.
 
 ```sh
-export DATABASE_URL="postgresql://$USER@localhost:5432/inventory_db?sslmode=disable"
+cp -n .env.example .env
 ```
+
+The application reads `.env` from the working directory at startup. You can also export the variables directly and omit the file. Exported values take precedence over file entries with the same name. Git ignores `.env`, so keep real credentials there and leave `.env.example` free of secrets.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ENV` | `development` | Set to `production` for Gin release mode and stricter SSL defaults. |
+| `PORT` | `8080` | HTTP server port |
+| `DB_HOST`, `DB_PORT` | `localhost`, `5432` | PostgreSQL host and port |
+| `DB_NAME` | `inventory_db` | Database name |
+| `DB_USER`, `DB_PASSWORD` | PostgreSQL driver defaults | Set the login role if it differs from your local account. Supply `DB_USER` when setting a password. |
+| `DB_SSLMODE` | `verify-full` in production, otherwise `disable` | PostgreSQL SSL mode |
+| `DATABASE_URL` | Unset | Optional complete PostgreSQL connection string. When set, it overrides all `DB_*` settings, including SSL mode. |
+
+Enter database credentials as plain values. The application URL-encodes them when building a connection from `DB_*` variables. In `.env`, use single quotes around passwords containing characters such as `$` or `#`. Restart the server after changing settings.
 
 The database user needs permission to create and migrate the `items` table. Start the API with
 
@@ -23,7 +37,7 @@ The database user needs permission to create and migrate the `items` table. Star
 go run main.go
 ```
 
-The server migrates the table and adds 20 sample items only if the table is empty. It listens on port 8080 and has no authentication, so use it on a trusted network.
+The server migrates the table and adds 20 sample items only if the table is empty. It has no authentication, so use it on a trusted network. The examples below use the default HTTP port.
 
 ## Swagger UI
 

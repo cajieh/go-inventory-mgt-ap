@@ -2,10 +2,11 @@ package main
 
 import (
 	"log"
-	"os"
 
+	"inventory_management/internal/config"
 	"inventory_management/inventory"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -17,12 +18,15 @@ import (
 // @description Manage stock and prices. Each IP can send five requests in a burst and one per second thereafter.
 // @BasePath /api/v1
 func main() {
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		dsn = "host=localhost user=cajieh password='' dbname=inventory_db port=5432 sslmode=disable"
+	cfg, err := config.Load(".env")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if cfg.Environment == "production" {
+		gin.SetMode(gin.ReleaseMode)
 	}
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(cfg.DatabaseURL), &gorm.Config{})
 	if err != nil {
 		log.Fatal("Failed to connect to the database: ", err)
 	}
@@ -32,7 +36,7 @@ func main() {
 	if err := seedDatabase(db); err != nil {
 		log.Fatal("Failed to seed inventory: ", err)
 	}
-	if err := inventory.NewRouter(db).Run(":8080"); err != nil {
+	if err := inventory.NewRouter(db).Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server: ", err)
 	}
 }
