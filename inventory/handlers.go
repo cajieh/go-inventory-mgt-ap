@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -45,8 +46,27 @@ func readItem(c *gin.Context) (Item, bool) {
 }
 
 func (h handler) list(c *gin.Context) {
+	// Use a unique sort key so consecutive pages have a predictable order.
+	query := h.db.WithContext(c.Request.Context()).Order("id ASC")
+	if raw, ok := c.GetQuery("limit"); ok {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			jsonError(c, http.StatusBadRequest, "limit must be a positive integer")
+			return
+		}
+		query = query.Limit(limit)
+	}
+	if raw, ok := c.GetQuery("offset"); ok {
+		offset, err := strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			jsonError(c, http.StatusBadRequest, "offset must be a nonnegative integer")
+			return
+		}
+		query = query.Offset(offset)
+	}
+
 	var items []Item
-	if err := h.db.WithContext(c.Request.Context()).Find(&items).Error; err != nil {
+	if err := query.Find(&items).Error; err != nil {
 		internalError(c)
 		return
 	}

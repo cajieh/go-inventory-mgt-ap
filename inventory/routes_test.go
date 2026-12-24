@@ -25,8 +25,8 @@ const (
 	body           = `{"name":"Laptop","stock":10,"price":999.99}`
 	itemJSON       = `{"id":"` + itemID + `","name":"Laptop","stock":10,"price":999.99}`
 
-	listSQL   = `SELECT * FROM "items"`
-	getSQL    = listSQL + ` WHERE id = $1`
+	listSQL   = `SELECT * FROM "items" ORDER BY id ASC`
+	getSQL    = `SELECT * FROM "items" WHERE id = $1`
 	createSQL = `INSERT INTO "items" ("id","name","stock","price") VALUES ($1,$2,$3,$4) RETURNING *`
 	updateSQL = `UPDATE "items" SET "name"=$1,"stock"=$2,"price"=$3 WHERE "id" = $4 RETURNING *`
 	deleteSQL = `DELETE FROM "items" WHERE id = $1`
@@ -82,6 +82,35 @@ func TestListAndGet(t *testing.T) {
 
 	mock.ExpectQuery(getSQL).WithArgs(itemID).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
 	require.JSONEq(t, itemJSON, request(t, router, "GET", itemPath, "", 200))
+}
+
+func TestListPagination(t *testing.T) {
+	router, mock := setup(t)
+	mock.ExpectQuery(listSQL + " LIMIT $1").WithArgs(1).
+		WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", collectionPath+"?limit=1", "", 200))
+
+	mock.ExpectQuery(listSQL + " LIMIT $1").WithArgs(5).WillReturnRows(rows())
+	require.JSONEq(t, "[]", request(t, router, "GET", collectionPath+"?limit=5&offset=0", "", 200))
+
+	mock.ExpectQuery(listSQL+" LIMIT $1 OFFSET $2").WithArgs(5, 10).
+		WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", collectionPath+"?limit=5&offset=10", "", 200))
+
+	mock.ExpectQuery(listSQL + " OFFSET $1").WithArgs(100).WillReturnRows(rows())
+	require.JSONEq(t, "[]", request(t, router, "GET", collectionPath+"?offset=100", "", 200))
+}
+
+func TestInvalidPagination(t *testing.T) {
+	router, _ := setup(t)
+	for _, query := range []string{"limit=", "limit=0", "limit=-1", "limit=1.5", "limit=abc", "limit=99999999999999999999"} {
+		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
+		require.JSONEq(t, `{"code":400,"error":"limit must be a positive integer"}`, got)
+	}
+	for _, query := range []string{"offset=", "offset=-1", "offset=abc", "limit=5&offset=1.5"} {
+		got := request(t, router, "GET", collectionPath+"?"+query, "", 400)
+		require.JSONEq(t, `{"code":400,"error":"offset must be a nonnegative integer"}`, got)
+	}
 }
 
 // Check the ID sent to PostgreSQL independently of the mocked RETURNING row.

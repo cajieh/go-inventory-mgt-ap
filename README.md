@@ -37,6 +37,19 @@ The server migrates the table and adds 20 sample items only if the table is empt
 
 POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
 
+## Pagination
+
+`GET /api/v1/inventory` returns items in ascending UUID order. Use `limit` to set the maximum number of items and `offset` to skip items from the start. Both parameters are optional. Without a limit, the server returns all remaining items. The default offset is zero.
+
+Request the first five items, then the next five.
+
+```sh
+curl -i 'http://localhost:8080/api/v1/inventory?limit=5&offset=0'
+curl -i 'http://localhost:8080/api/v1/inventory?limit=5&offset=5'
+```
+
+Each page is a JSON array. An offset beyond the last item returns `200 OK` with `[]`. Supply a positive integer for `limit` and a nonnegative integer for `offset`. Invalid values return `400 Bad Request`.
+
 ## Try the API
 
 Run these requests in a second terminal. Use `curl -i` to see the HTTP status and headers alongside the JSON body.
