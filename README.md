@@ -1,35 +1,86 @@
-# Inventory Management (starter project)
+# Inventory Management API
 
-This project is the starting point for building your Inventory Management API using [Go](https://go.dev/), the [Gin](https://github.com/gin-gonic/gin) framework, and [GORM](https://gorm.io/index.html) for database operations. You can use this starter code to help seed the database, but _its usage is completely optional_ for this project (you may wish to seed the database using your own code).
+This Go service uses Gin to serve JSON and GORM to store inventory items in PostgreSQL.
 
-## Instructions
+## Run locally
 
-1. Clone this project to your local machine, then navigate to the **/starter** directory.
+Install Go 1.23.2 or later and start PostgreSQL. From the project root, create the database if it does not already exist and download the dependencies.
 
-2. Set up a PostgreSQL database on your local machine.
-
-3. In **main.go**, create a `dsn` variable and add your PostgreSQL connection string.
-
-```
-// TODO: Add your PostgreSQL connection string here (dsn) to connect to your database
+```sh
+createdb inventory_db
+go mod download
 ```
 
-4. Define the `Item` struct in **main.go**. This struct represents the inventory items stored in the database.
+The default connection uses PostgreSQL on `localhost:5432`, database `inventory_db`, user `cajieh`, an empty password, and SSL disabled. To use a different connection, set `DATABASE_URL` before starting the server. For example, to use your local account over TCP, run
 
-```
-// TODO: Create a struct for Item here
-```
-
-5. Before running the server, ensure all dependencies are properly managed.
-
-```
-go mod tidy
+```sh
+export DATABASE_URL="postgresql://$USER@localhost:5432/inventory_db?sslmode=disable"
 ```
 
-6. Run the server.
+The database user needs permission to create and migrate the `items` table. Start the API with
 
-```
+```sh
 go run main.go
 ```
 
-The server will connect to your PostgreSQL database and seed it with 20 sample items. Be sure to check the database to confirm that the items have been seeded successfully.
+The server migrates the table and adds 20 sample items only if the table is empty. It listens on port 8080 and has no authentication, so use it on a trusted network.
+
+## Endpoints
+
+| Method | Path | Success | JSON response |
+| --- | --- | --- | --- |
+| GET | `/api/v1/inventory` | 200 OK | Array of items, or `[]` when empty |
+| GET | `/api/v1/inventory/:id` | 200 OK | One item |
+| POST | `/api/v1/inventory` | 201 Created | Created item with a generated UUID and `"status":"CREATED"` |
+| PUT | `/api/v1/inventory/:id` | 200 OK | Updated item with the same UUID |
+| DELETE | `/api/v1/inventory/:id` | 200 OK | `{"message":"Item deleted"}` |
+
+POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
+
+## Try the API
+
+Run these requests in a second terminal. Use `curl -i` to see the HTTP status and headers alongside the JSON body.
+
+```sh
+url=http://localhost:8080/api/v1/inventory
+curl -i "$url"
+curl -i -H 'Content-Type: application/json' \
+  -d '{"name":"Laptop","stock":10,"price":999.99}' "$url"
+```
+
+A successful POST returns `201 Created`. The `Location` header gives the path to the new item. The `status` field appears only in the creation response.
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json; charset=utf-8
+Location: /api/v1/inventory/550e8400-e29b-41d4-a716-446655440000
+
+{"status":"CREATED","id":"550e8400-e29b-41d4-a716-446655440000","name":"Laptop","stock":10,"price":999.99}
+```
+
+Replace the example UUID with the `id` from your POST response.
+
+```sh
+id=550e8400-e29b-41d4-a716-446655440000
+curl -i "$url/$id"
+curl -i -X PUT -H 'Content-Type: application/json' \
+  -d '{"name":"Demo laptop","stock":0,"price":0}' "$url/$id"
+curl -i -X DELETE "$url/$id"
+```
+
+Fetching the deleted item again returns HTTP 404 with this JSON body.
+
+```json
+{"code":404,"error":"Item not found"}
+```
+
+Every error includes the HTTP status in `code` and a description in `error`. Invalid UUIDs, malformed JSON, and invalid field values return 400. Missing items and unknown routes return 404, unsupported methods return 405, and internal failures return 500.
+
+## Test
+
+The HTTP tests use Go's `httptest` and a mocked PostgreSQL connection. They run without a database server.
+
+```sh
+go test ./...
+go vet ./...
+```

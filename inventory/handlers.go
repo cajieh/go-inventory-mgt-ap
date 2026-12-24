@@ -1,0 +1,108 @@
+package inventory
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+type handler struct {
+	db *gorm.DB
+}
+
+// Pointers distinguish missing or null fields from explicit zero values.
+type itemInput struct {
+	Name  string   `json:"name"`
+	Stock *int     `json:"stock"`
+	Price *float64 `json:"price"`
+}
+
+func readItem(c *gin.Context) (Item, bool) {
+	var input itemInput
+	decoder := json.NewDecoder(c.Request.Body)
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		jsonError(c, http.StatusBadRequest, "Invalid JSON body")
+		return Item{}, false
+	}
+
+	name := strings.TrimSpace(input.Name)
+	switch {
+	case name == "":
+		jsonError(c, http.StatusBadRequest, "Name is required")
+	case input.Stock == nil || *input.Stock < 0:
+		jsonError(c, http.StatusBadRequest, "Stock must be a nonnegative integer")
+	case input.Price == nil || *input.Price < 0 || *input.Price > 9_999_999_999.99:
+		jsonError(c, http.StatusBadRequest, "Price must be between 0 and 9999999999.99")
+	default:
+		return Item{Name: name, Stock: *input.Stock, Price: *input.Price}, true
+	}
+	return Item{}, false
+}
+
+func (h handler) list(c *gin.Context) {
+	var items []Item
+	if err := h.db.WithContext(c.Request.Context()).Find(&items).Error; err != nil {
+		internalError(c)
+		return
+	}
+	c.JSON(http.StatusOK, items)
+}
+
+func (h handler) get(c *gin.Context) {
+	var item Item
+	result := h.db.WithContext(c.Request.Context()).Where("id = ?", c.Param("id")).Find(&item)
+	if found(c, result) {
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func (h handler) create(c *gin.Context) {
+	item, ok := readItem(c)
+	if !ok {
+		return
+	}
+	if err := h.db.WithContext(c.Request.Context()).Clauses(clause.Returning{}).Create(&item).Error; err != nil {
+		internalError(c)
+		return
+	}
+	c.Header("Location", c.FullPath()+"/"+item.ID)
+	c.JSON(http.StatusCreated, createdItemResponse{Status: "CREATED", Item: item})
+}
+
+func (h handler) update(c *gin.Context) {
+	item, ok := readItem(c)
+	if !ok {
+		return
+	}
+	item.ID = c.Param("id")
+	// Select all writable fields so GORM includes zero stock and price.
+	result := h.db.WithContext(c.Request.Context()).Clauses(clause.Returning{}).
+		Select("name", "stock", "price").Updates(&item)
+	if found(c, result) {
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func (h handler) delete(c *gin.Context) {
+	result := h.db.WithContext(c.Request.Context()).Delete(&Item{}, "id = ?", c.Param("id"))
+	if found(c, result) {
+		c.JSON(http.StatusOK, messageResponse{Message: "Item deleted"})
+	}
+}
+
+func found(c *gin.Context, result *gorm.DB) bool {
+	if result.Error != nil {
+		internalError(c)
+		return false
+	}
+	if result.RowsAffected == 0 {
+		jsonError(c, http.StatusNotFound, "Item not found")
+		return false
+	}
+	return true
+}
