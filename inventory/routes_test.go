@@ -72,11 +72,14 @@ func rows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"id", "name", "stock", "price"})
 }
 
-func TestListAndGet(t *testing.T) {
+func TestEmptyList(t *testing.T) {
 	router, mock := setup(t)
 	mock.ExpectQuery(listSQL).WillReturnRows(rows())
 	require.JSONEq(t, "[]", request(t, router, "GET", collectionPath, "", 200))
+}
 
+func TestListAndGet(t *testing.T) {
+	router, mock := setup(t)
 	mock.ExpectQuery(listSQL).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
 	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", collectionPath, "", 200))
 

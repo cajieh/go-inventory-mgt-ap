@@ -7,12 +7,12 @@ import (
 )
 
 type createdItemResponse struct {
-	Status string `json:"status"`
+	Status string `json:"status" example:"CREATED"`
 	Item
 }
 
 type messageResponse struct {
-	Message string `json:"message"`
+	Message string `json:"message" example:"Item deleted"`
 }
 
 type errorResponse struct {

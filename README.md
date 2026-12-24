@@ -25,6 +25,19 @@ go run main.go
 
 The server migrates the table and adds 20 sample items only if the table is empty. It listens on port 8080 and has no authentication, so use it on a trusted network.
 
+## Swagger UI
+
+Open [Swagger UI](http://localhost:8080/swagger/index.html) to explore the five endpoints, parameters, request bodies, and responses. Expand **GET /inventory**, select **Try it out**, set `limit` to 5, and select **Execute**. Requests run against the live API, so POST, PUT, and DELETE change the connected database.
+
+The server includes the [Swagger 2.0 JSON specification](http://localhost:8080/swagger/doc.json) and the UI assets. Loading the documentation does not consume the API rate limit. Requests sent through **Try it out** do.
+
+Swaggo generates `docs/docs.go` from annotations in `main.go` and the `inventory` package. The generated file ships with the project. After editing annotations, regenerate it from the project root and restart the server.
+
+```sh
+go generate .
+go run main.go
+```
+
 ## Endpoints
 
 | Method | Path | Success | JSON response |
@@ -36,6 +49,16 @@ The server migrates the table and adds 20 sample items only if the table is empt
 | DELETE | `/api/v1/inventory/:id` | 200 OK | `{"message":"Item deleted"}` |
 
 POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
+
+## In-memory caching
+
+The API caches successful item and list reads for 30 seconds. Each list query has its own entry, so filters, sort order, and pagination stay separate. Each process stores up to 128 entries in a Go map and skips entries larger than 256 KiB. Successful POST, PUT, and DELETE requests clear the local cache immediately. Changes made directly in PostgreSQL or through another process can take up to 30 seconds to appear.
+
+Run the following request twice to see the `X-Cache` response header. A cold read returns `MISS`. A cached read returns `HIT` and skips the database query. Both count toward the rate limit.
+
+```sh
+curl -i 'http://localhost:8080/api/v1/inventory?limit=3'
+```
 
 ## Rate limiting
 

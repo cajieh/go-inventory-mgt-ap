@@ -13,14 +13,15 @@ import (
 )
 
 type handler struct {
-	db *gorm.DB
+	db    *gorm.DB
+	cache *readCache
 }
 
 // Pointers distinguish missing or null fields from explicit zero values.
 type itemInput struct {
-	Name  string   `json:"name"`
-	Stock *int     `json:"stock"`
-	Price *float64 `json:"price"`
+	Name  string   `json:"name" binding:"required" minLength:"1" example:"Laptop"`
+	Stock *int     `json:"stock" binding:"required" minimum:"0" example:"10"`
+	Price *float64 `json:"price" binding:"required" minimum:"0" maximum:"9999999999.99" example:"999.99"`
 }
 
 func readItem(c *gin.Context) (Item, bool) {
@@ -61,6 +62,22 @@ func readSort(c *gin.Context) (clause.OrderByColumn, bool) {
 	return clause.OrderByColumn{Column: clause.Column{Name: field}, Desc: order == "desc"}, true
 }
 
+// @Summary List inventory items
+// @Tags Inventory
+// @Produce json
+// @Param name query string false "Case-insensitive partial name"
+// @Param min_stock query int false "Minimum units in stock, inclusive" minimum(0)
+// @Param sort_by query string false "Sort field" Enums(id,name,stock,price) default(id)
+// @Param order query string false "Sort direction" Enums(asc,desc) default(asc)
+// @Param limit query int false "Maximum items to return" minimum(1)
+// @Param offset query int false "Items to skip" minimum(0) default(0)
+// @Success 200 {array} Item
+// @Header 200 {string} X-Cache "HIT or MISS for the in-memory cache"
+// @Failure 400 {object} errorResponse "Invalid input"
+// @Failure 429 {object} errorResponse "Too many requests"
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /inventory [get]
 func (h handler) list(c *gin.Context) {
 	sort, ok := readSort(c)
 	if !ok {
@@ -102,22 +119,50 @@ func (h handler) list(c *gin.Context) {
 		query = query.Offset(offset)
 	}
 
-	var items []Item
-	if err := query.Find(&items).Error; err != nil {
-		internalError(c)
-		return
-	}
-	c.JSON(http.StatusOK, items)
+	key := "list?" + c.Request.URL.Query().Encode()
+	h.cache.serve(c, key, func() (any, bool) {
+		var items []Item
+		if err := query.Find(&items).Error; err != nil {
+			internalError(c)
+			return nil, false
+		}
+		return items, true
+	})
 }
 
+// @Summary Get an item by UUID
+// @Tags Inventory
+// @Produce json
+// @Param id path string true "Item UUID" Format(uuid)
+// @Success 200 {object} Item
+// @Header 200 {string} X-Cache "HIT or MISS for the in-memory cache"
+// @Failure 400 {object} errorResponse "Invalid input"
+// @Failure 404 {object} errorResponse "Item not found"
+// @Failure 429 {object} errorResponse "Too many requests"
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /inventory/{id} [get]
 func (h handler) get(c *gin.Context) {
-	var item Item
-	result := h.db.WithContext(c.Request.Context()).Where("id = ?", c.Param("id")).Find(&item)
-	if found(c, result) {
-		c.JSON(http.StatusOK, item)
-	}
+	id := strings.ToLower(c.Param("id"))
+	h.cache.serve(c, id, func() (any, bool) {
+		var item Item
+		result := h.db.WithContext(c.Request.Context()).Where("id = ?", id).Find(&item)
+		return item, found(c, result)
+	})
 }
 
+// @Summary Create an item
+// @Tags Inventory
+// @Accept json
+// @Produce json
+// @Param item body itemInput true "Supply name, stock and price"
+// @Success 201 {object} createdItemResponse
+// @Header 201 {string} Location "Path to the created item"
+// @Failure 400 {object} errorResponse "Invalid input"
+// @Failure 429 {object} errorResponse "Too many requests"
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /inventory [post]
 func (h handler) create(c *gin.Context) {
 	item, ok := readItem(c)
 	if !ok {
@@ -127,10 +172,24 @@ func (h handler) create(c *gin.Context) {
 		internalError(c)
 		return
 	}
+	h.cache.invalidate()
 	c.Header("Location", c.FullPath()+"/"+item.ID)
 	c.JSON(http.StatusCreated, createdItemResponse{Status: "CREATED", Item: item})
 }
 
+// @Summary Replace an item
+// @Tags Inventory
+// @Accept json
+// @Produce json
+// @Param id path string true "Item UUID" Format(uuid)
+// @Param item body itemInput true "Supply name, stock and price"
+// @Success 200 {object} Item
+// @Failure 400 {object} errorResponse "Invalid input"
+// @Failure 404 {object} errorResponse "Item not found"
+// @Failure 429 {object} errorResponse "Too many requests"
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /inventory/{id} [put]
 func (h handler) update(c *gin.Context) {
 	item, ok := readItem(c)
 	if !ok {
@@ -141,13 +200,26 @@ func (h handler) update(c *gin.Context) {
 	result := h.db.WithContext(c.Request.Context()).Clauses(clause.Returning{}).
 		Select("name", "stock", "price").Updates(&item)
 	if found(c, result) {
+		h.cache.invalidate()
 		c.JSON(http.StatusOK, item)
 	}
 }
 
+// @Summary Delete an item
+// @Tags Inventory
+// @Produce json
+// @Param id path string true "Item UUID" Format(uuid)
+// @Success 200 {object} messageResponse
+// @Failure 400 {object} errorResponse "Invalid input"
+// @Failure 404 {object} errorResponse "Item not found"
+// @Failure 429 {object} errorResponse "Too many requests"
+// @Header 429 {integer} Retry-After "Seconds to wait before retrying"
+// @Failure 500 {object} errorResponse "Internal server error"
+// @Router /inventory/{id} [delete]
 func (h handler) delete(c *gin.Context) {
 	result := h.db.WithContext(c.Request.Context()).Delete(&Item{}, "id = ?", c.Param("id"))
 	if found(c, result) {
+		h.cache.invalidate()
 		c.JSON(http.StatusOK, messageResponse{Message: "Item deleted"})
 	}
 }

@@ -12,8 +12,8 @@ import (
 
 func TestRateLimitAcrossRoutes(t *testing.T) {
 	router, mock := setup(t)
+	mock.ExpectQuery(listSQL).WillReturnRows(rows())
 	for range 5 {
-		mock.ExpectQuery(listSQL).WillReturnRows(rows())
 		request(t, router, "GET", collectionPath, "", 200)
 	}
 
@@ -28,7 +28,6 @@ func TestRateLimitAcrossRoutes(t *testing.T) {
 	require.Equal(t, "application/json; charset=utf-8", res.Header().Get("Content-Type"))
 	require.JSONEq(t, `{"code":429,"error":"Too many requests"}`, res.Body.String())
 
-	mock.ExpectQuery(listSQL).WillReturnRows(rows())
 	req = httptest.NewRequest("GET", collectionPath, nil)
 	req.RemoteAddr = "198.51.100.8:1234"
 	res = httptest.NewRecorder()

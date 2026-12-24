@@ -10,6 +10,12 @@ import (
 	"gorm.io/gorm"
 )
 
+//go:generate go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go -o docs --outputTypes go --exclude docs
+
+// @title Inventory Management API
+// @version 1.0
+// @description Manage stock and prices. Each IP can send five requests in a burst and one per second thereafter.
+// @BasePath /api/v1
 func main() {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
