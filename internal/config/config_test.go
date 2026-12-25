@@ -69,13 +69,17 @@ func TestLoadWithoutFile(t *testing.T) {
 	t.Setenv("ENV", "production")
 	t.Setenv("DB_SSLMODE", "require")
 	t.Setenv("DB_USER", "local")
+	t.Setenv("PGPASSWORD", "driver-default")
 	cfg, err = Load(file)
 	require.NoError(t, err)
 	dsn, err = url.Parse(cfg.DatabaseURL)
 	require.NoError(t, err)
 	require.Equal(t, "require", dsn.Query().Get("sslmode"))
-	password, _ := dsn.User.Password()
-	require.Empty(t, password)
+	_, supplied := dsn.User.Password()
+	require.False(t, supplied)
+	db, err := pgx.ParseConfig(cfg.DatabaseURL)
+	require.NoError(t, err)
+	require.Equal(t, "driver-default", db.Password)
 }
 
 func TestDatabaseURLOverride(t *testing.T) {
@@ -83,6 +87,7 @@ func TestDatabaseURLOverride(t *testing.T) {
 	const override = "postgres://app@db.example.com/custom?sslmode=require"
 	t.Setenv("DATABASE_URL", override)
 	t.Setenv("DB_NAME", "ignored")
+	t.Setenv("DB_PORT", "ignored")
 	cfg, err := Load(filepath.Join(t.TempDir(), ".env"))
 	require.NoError(t, err)
 	require.Equal(t, override, cfg.DatabaseURL)
@@ -98,4 +103,16 @@ func TestInvalidConfiguration(t *testing.T) {
 	_, err = Load(file)
 	require.ErrorContains(t, err, ".env")
 	require.NotContains(t, err.Error(), "private")
+}
+
+func TestInvalidDatabasePort(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("DB_USER", "app")
+	t.Setenv("DB_PASSWORD", "private")
+	for _, port := range []string{"invalid", "0", "-1", "65536"} {
+		t.Setenv("DB_PORT", port)
+		_, err := Load(filepath.Join(t.TempDir(), ".env"))
+		require.ErrorContains(t, err, "DB_PORT")
+		require.NotContains(t, err.Error(), "private")
+	}
 }

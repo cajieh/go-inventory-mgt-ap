@@ -29,7 +29,7 @@ The application reads `.env` from the working directory at startup. You can also
 | `DB_SSLMODE` | `verify-full` in production, otherwise `disable` | PostgreSQL SSL mode |
 | `DATABASE_URL` | Unset | Optional complete PostgreSQL connection string. When set, it overrides all `DB_*` settings, including SSL mode. |
 
-Enter database credentials as plain values. The application URL-encodes them when building a connection from `DB_*` variables. In `.env`, use single quotes around passwords containing characters such as `$` or `#`. Restart the server after changing settings.
+Leave `DB_PASSWORD` blank to let PostgreSQL use its usual password sources, including `PGPASSWORD` and `.pgpass`. Enter database credentials as plain values. The application URL-encodes them when building a connection from `DB_*` variables. In `.env`, use single quotes around passwords containing characters such as `$` or `#`. Restart the server after changing settings.
 
 The database user needs permission to create and migrate the `items` table. Start the API with
 
@@ -54,6 +54,8 @@ go run main.go
 
 ## Endpoints
 
+All five operations work at both `/inventory` and `/api/v1/inventory`. For individual items, append the UUID to either path. Both versions share the same cache and rate limit. Swagger UI uses `/api/v1`.
+
 | Method | Path | Success | JSON response |
 | --- | --- | --- | --- |
 | GET | `/api/v1/inventory` | 200 OK | Array of items, or `[]` when empty |
@@ -62,7 +64,7 @@ go run main.go
 | PUT | `/api/v1/inventory/:id` | 200 OK | Updated item with the same UUID |
 | DELETE | `/api/v1/inventory/:id` | 200 OK | `{"message":"Item deleted"}` |
 
-POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
+POST and PUT require all three fields. The server trims whitespace from `name` and rejects blank names. Item names and name filters cannot contain null characters. Supply `stock` as a nonnegative integer and `price` as a number from 0 through 9999999999.99. PostgreSQL stores prices with two decimal places. PUT replaces all three values, including explicit zeroes.
 
 ## In-memory caching
 

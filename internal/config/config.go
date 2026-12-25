@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 
 	"github.com/joho/godotenv"
 )
@@ -21,20 +22,25 @@ func Load(filename string) (Config, error) {
 		// A dotenv parse error can include the contents of a secret.
 		return Config{}, errors.New("cannot load .env: check permissions and syntax")
 	}
-	if os.Getenv("DATABASE_URL") == "" && os.Getenv("DB_PASSWORD") != "" && os.Getenv("DB_USER") == "" {
-		return Config{}, errors.New("set DB_USER when specifying DB_PASSWORD")
-	}
 	env := getEnv("ENV", "development")
+	dsn, err := databaseURL(env)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Environment: env,
 		Port:        getEnv("PORT", "8080"),
-		DatabaseURL: databaseURL(env),
+		DatabaseURL: dsn,
 	}, nil
 }
 
-func databaseURL(env string) string {
+func databaseURL(env string) (string, error) {
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
-		return dsn
+		return dsn, nil
+	}
+	port := getEnv("DB_PORT", "5432")
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return "", errors.New("DB_PORT must be an integer from 1 to 65535")
 	}
 
 	sslMode := "disable"
@@ -47,14 +53,20 @@ func databaseURL(env string) string {
 	}
 	dsn := url.URL{
 		Scheme:   "postgres",
-		Host:     net.JoinHostPort(getEnv("DB_HOST", "localhost"), getEnv("DB_PORT", "5432")),
+		Host:     net.JoinHostPort(getEnv("DB_HOST", "localhost"), port),
 		Path:     "/" + getEnv("DB_NAME", "inventory_db"),
 		RawQuery: options.Encode(),
 	}
-	if user := os.Getenv("DB_USER"); user != "" {
-		dsn.User = url.UserPassword(user, os.Getenv("DB_PASSWORD"))
+	user, password := os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")
+	switch {
+	case password != "" && user == "":
+		return "", errors.New("set DB_USER when specifying DB_PASSWORD")
+	case password != "":
+		dsn.User = url.UserPassword(user, password)
+	case user != "":
+		dsn.User = url.User(user)
 	}
-	return dsn.String()
+	return dsn.String(), nil
 }
 
 func getEnv(key, fallback string) string {

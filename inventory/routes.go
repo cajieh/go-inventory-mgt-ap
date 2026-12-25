@@ -45,12 +45,14 @@ func NewRouter(db *gorm.DB) *gin.Engine {
 	})
 
 	h := handler{db: db, cache: newReadCache(time.Now)}
-	v1 := router.Group("/api/v1")
-	v1.GET("/inventory", h.list)
-	v1.POST("/inventory", h.create)
-	v1.GET("/inventory/:id", validateID, h.get)
-	v1.PUT("/inventory/:id", validateID, h.update)
-	v1.DELETE("/inventory/:id", validateID, h.delete)
+	for _, path := range []string{"/inventory", "/api/v1/inventory"} {
+		items := router.Group(path)
+		items.GET("", h.list)
+		items.POST("", h.create)
+		items.GET("/:id", validateID, h.get)
+		items.PUT("/:id", validateID, h.update)
+		items.DELETE("/:id", validateID, h.delete)
+	}
 	return router
 }
 

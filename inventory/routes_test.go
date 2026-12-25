@@ -87,6 +87,45 @@ func TestListAndGet(t *testing.T) {
 	require.JSONEq(t, itemJSON, request(t, router, "GET", itemPath, "", 200))
 }
 
+func TestUnprefixedCRUD(t *testing.T) {
+	router, mock := setup(t)
+	const collection = "/inventory"
+	const item = collection + "/" + itemID
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(createSQL).WithArgs(generatedUUID{}, "Laptop", 10, 999.99).
+		WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	mock.ExpectCommit()
+	created := response(t, router, "POST", collection, body, 201)
+	require.Equal(t, item, created.Header().Get("Location"))
+
+	mock.ExpectQuery(listSQL).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	require.JSONEq(t, "["+itemJSON+"]", request(t, router, "GET", collection, "", 200))
+
+	mock.ExpectQuery(getSQL).WithArgs(itemID).WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	require.JSONEq(t, itemJSON, request(t, router, "GET", item, "", 200))
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(updateSQL).WithArgs("Laptop", 10, 999.99, itemID).
+		WillReturnRows(rows().AddRow(itemID, "Laptop", 10, 999.99))
+	mock.ExpectCommit()
+	require.JSONEq(t, itemJSON, request(t, router, "PUT", item, body, 200))
+
+	mock.ExpectBegin()
+	mock.ExpectExec(deleteSQL).WithArgs(itemID).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.JSONEq(t, `{"message":"Item deleted"}`, request(t, router, "DELETE", item, "", 200))
+}
+
+func TestNullCharacterInName(t *testing.T) {
+	router, _ := setup(t)
+	const invalidBody = `{"name":"Laptop\u0000Pro","stock":5,"price":10}`
+	const problem = `{"code":400,"error":"Name cannot contain null characters"}`
+	require.JSONEq(t, problem, request(t, router, "POST", collectionPath, invalidBody, 400))
+	require.JSONEq(t, problem, request(t, router, "PUT", itemPath, invalidBody, 400))
+	require.JSONEq(t, problem, request(t, router, "GET", collectionPath+"?name=Laptop%00Pro", "", 400))
+}
+
 func TestListFilters(t *testing.T) {
 	router, mock := setup(t)
 	mock.ExpectQuery(`SELECT * FROM "items" WHERE stock >= $1 ORDER BY "id"`).
@@ -278,7 +317,7 @@ func TestDatabaseErrors(t *testing.T) {
 func TestRouterErrors(t *testing.T) {
 	router, _ := setup(t)
 	router.GET("/panic", func(*gin.Context) { panic("private details") })
-	for _, path := range []string{"/api/v1/missing", "/inventory", "/inventory/" + itemID} {
+	for _, path := range []string{"/api/v1/missing", "/missing", "/inventory/extra/path"} {
 		require.JSONEq(t, `{"code":404,"error":"Route not found"}`, request(t, router, "GET", path, "", 404))
 	}
 	require.JSONEq(t, `{"code":405,"error":"Method not allowed"}`, request(t, router, "PATCH", itemPath, "", 405))

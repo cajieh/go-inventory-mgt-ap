@@ -7,8 +7,11 @@ import (
 	"inventory_management/inventory"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 //go:generate go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g main.go -o docs --outputTypes go --exclude docs
@@ -26,16 +29,23 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	db, err := gorm.Open(postgres.Open(cfg.DatabaseURL), &gorm.Config{})
+	// Driver errors can include the original DSN. Keep startup diagnostics
+	// independent of the supplied credentials, including GORM's own logs.
+	conn, err := pgx.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatal("Failed to connect to the database: ", err)
+		log.Fatal("Invalid PostgreSQL configuration. Check DATABASE_URL or DB_* settings.")
+	}
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: stdlib.OpenDB(*conn)}), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		log.Fatal("Failed to connect to PostgreSQL. Check the server and database credentials.")
 	}
 	if err := db.AutoMigrate(&inventory.Item{}); err != nil {
-		log.Fatal("Failed to migrate inventory: ", err)
+		log.Fatal("Failed to migrate inventory.")
 	}
 	if err := seedDatabase(db); err != nil {
-		log.Fatal("Failed to seed inventory: ", err)
+		log.Fatal("Failed to seed inventory.")
 	}
+	db = db.Session(&gorm.Session{Logger: logger.Default})
 	if err := inventory.NewRouter(db).Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server: ", err)
 	}

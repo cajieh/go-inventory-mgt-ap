@@ -18,7 +18,7 @@ func TestRateLimitAcrossRoutes(t *testing.T) {
 	}
 
 	// Switching methods, paths or forwarding headers doesn't grant another burst.
-	req := httptest.NewRequest("PUT", itemPath, strings.NewReader(body))
+	req := httptest.NewRequest("PUT", "/inventory/"+itemID, strings.NewReader(body))
 	req.Header.Set("X-Forwarded-For", "203.0.113.17")
 	req.Header.Set("X-Real-IP", "203.0.113.17")
 	res := httptest.NewRecorder()

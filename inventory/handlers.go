@@ -36,6 +36,8 @@ func readItem(c *gin.Context) (Item, bool) {
 	switch {
 	case name == "":
 		jsonError(c, http.StatusBadRequest, "Name is required")
+	case strings.ContainsRune(name, '\x00'):
+		jsonError(c, http.StatusBadRequest, "Name cannot contain null characters")
 	case input.Stock == nil || *input.Stock < 0:
 		jsonError(c, http.StatusBadRequest, "Stock must be a nonnegative integer")
 	case input.Price == nil || *input.Price < 0 || *input.Price > 9_999_999_999.99:
@@ -98,6 +100,10 @@ func (h handler) list(c *gin.Context) {
 		query = query.Where("stock >= ?", minStock)
 	}
 	if name := strings.TrimSpace(c.Query("name")); name != "" {
+		if strings.ContainsRune(name, '\x00') {
+			jsonError(c, http.StatusBadRequest, "Name cannot contain null characters")
+			return
+		}
 		// Match literal substrings, including % and _ in product names.
 		query = query.Where("strpos(lower(name), lower(?)) > 0", name)
 	}
