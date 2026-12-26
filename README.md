@@ -4,18 +4,102 @@ This Go service uses Gin to serve JSON and GORM to store inventory items in Post
 
 ## Run locally
 
-Install Go 1.23.2 or later and start PostgreSQL. From the project root, create the database if it does not already exist and download the dependencies.
+You need Go 1.23.2 or later, PostgreSQL, and `curl`. Run the commands from the project root, where `go.mod` is located.
+
+### 1. Install and start the PostgreSQL server
+
+Choose the commands for your operating system. If PostgreSQL is already running, skip to the readiness check below.
+
+**macOS with [Homebrew](https://brew.sh/)**
 
 ```sh
-createdb inventory_db
-go mod download
+brew install postgresql@19
+brew services start postgresql@19
+export PATH="$(brew --prefix postgresql@19)/bin:$PATH"
 ```
 
-For a new checkout, copy the configuration template and edit `.env` to match your PostgreSQL setup. The copy command leaves any existing file in place.
+If you already use another Homebrew version, substitute its formula name in the commands above. The `PATH` setting applies to the current terminal.
+
+**Ubuntu or Debian with systemd**
 
 ```sh
+sudo apt update
+sudo apt install -y postgresql postgresql-client
+sudo systemctl start postgresql
+```
+
+**Check that PostgreSQL is ready** on either platform.
+
+```sh
+pg_isready -h 127.0.0.1 -p 5432
+```
+
+Wait for `127.0.0.1:5432 - accepting connections` before continuing. If you see `no response`, check the service with `brew services list` on macOS or `sudo systemctl status postgresql` on Linux.
+
+### 2. Create the database and verify the login
+
+For a fresh installation, run the block for your platform once. If `inventory_db` already exists, skip creation and set `PGUSER` to a role that can create and migrate tables in it.
+
+**macOS** — Homebrew normally creates a PostgreSQL role matching your macOS username.
+
+```sh
+export PGUSER="$(whoami)"
+createdb -h 127.0.0.1 -p 5432 inventory_db
+```
+
+**Ubuntu or Debian** — Create a login role and make it the database owner. Enter a new password when prompted and use it again in step 3.
+
+```sh
+sudo -u postgres createuser --pwprompt inventory_app
+sudo -u postgres createdb --owner=inventory_app inventory_db
+export PGUSER=inventory_app
+```
+
+In the same terminal, verify the login over TCP using the local API's SSL setting.
+
+```sh
+PGSSLMODE=disable psql -h 127.0.0.1 -p 5432 -U "$PGUSER" -d inventory_db -c 'SELECT current_user, current_database();'
+```
+
+Confirm that the output shows your PostgreSQL role and `inventory_db`. If authentication fails, check the role and its PostgreSQL password before starting the API.
+
+### 3. Configure the API
+
+Download the dependencies and copy the configuration template. The copy command leaves any existing `.env` in place.
+
+```sh
+go mod download
 cp -n .env.example .env
 ```
+
+In `.env`, set `DB_USER` to the `current_user` value from step 2. Set `DB_PASSWORD` to the role's password if required. For example, the Linux setup above uses these settings. Replace the password placeholder before starting the API.
+
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=inventory_db
+DB_USER=inventory_app
+DB_PASSWORD='YOUR_POSTGRES_PASSWORD'
+DB_SSLMODE=disable
+```
+
+Leave `DB_PASSWORD` blank for passwordless local access. If `DATABASE_URL` is set, it overrides the settings above.
+
+### 4. Start the API and verify the setup
+
+```sh
+go run main.go
+```
+
+The API migrates the `items` table and adds 20 sample items only if the table is empty. Leave it running and open a second terminal.
+
+```sh
+curl -i 'http://localhost:8080/api/v1/inventory?limit=1'
+```
+
+Expect `HTTP/1.1 200 OK` and a JSON array containing one item on a fresh database. Press Ctrl+C in the first terminal to stop the API. PostgreSQL continues running independently.
+
+### Configuration reference
 
 The application reads `.env` from the working directory at startup. You can also export the variables directly and omit the file. Exported values take precedence over file entries with the same name. Git ignores `.env`, so keep real credentials there and leave `.env.example` free of secrets.
 
@@ -31,13 +115,7 @@ The application reads `.env` from the working directory at startup. You can also
 
 Leave `DB_PASSWORD` blank to let PostgreSQL use its usual password sources, including `PGPASSWORD` and `.pgpass`. Enter database credentials as plain values. The application URL-encodes them when building a connection from `DB_*` variables. In `.env`, use single quotes around passwords containing characters such as `$` or `#`. Restart the server after changing settings.
 
-The database user needs permission to create and migrate the `items` table. Start the API with
-
-```sh
-go run main.go
-```
-
-The server migrates the table and adds 20 sample items only if the table is empty. It has no authentication, so use it on a trusted network. The examples below use the default HTTP port.
+The API has no authentication, so use it on a trusted network. The examples below use the default HTTP port.
 
 ## Swagger UI
 
