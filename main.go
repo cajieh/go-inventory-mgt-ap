@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 
 	"inventory_management/internal/config"
 	"inventory_management/inventory"
@@ -25,9 +26,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if cfg.Environment == "production" {
-		gin.SetMode(gin.ReleaseMode)
-	}
+	configureGin(cfg.Environment)
 
 	// Driver errors can include the original DSN. Keep startup diagnostics
 	// independent of the supplied credentials, including GORM's own logs.
@@ -46,9 +45,19 @@ func main() {
 		log.Fatal("Failed to seed inventory.")
 	}
 	db = db.Session(&gorm.Session{Logger: logger.Default})
+	log.Printf("Starting inventory API on port %s", cfg.Port)
 	if err := inventory.NewRouter(db).Run(":" + cfg.Port); err != nil {
 		log.Fatal("Failed to start server: ", err)
 	}
+}
+
+func configureGin(environment string) {
+	// Read GIN_MODE after loading .env, before creating the router.
+	mode := gin.ReleaseMode
+	if environment != "production" && os.Getenv(gin.EnvGinMode) == gin.DebugMode {
+		mode = gin.DebugMode
+	}
+	gin.SetMode(mode)
 }
 
 func seedDatabase(db *gorm.DB) error {

@@ -105,7 +105,8 @@ The application reads `.env` from the working directory at startup. You can also
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ENV` | `development` | Set to `production` for Gin release mode and stricter SSL defaults. |
+| `ENV` | `development` | Set to `production` to enforce Gin release mode and stricter SSL defaults. |
+| `GIN_MODE` | `release` | Set to `debug` outside production to see Gin's route registrations and debug messages. |
 | `PORT` | `8080` | HTTP server port |
 | `DB_HOST`, `DB_PORT` | `localhost`, `5432` | PostgreSQL host and port |
 | `DB_NAME` | `inventory_db` | Database name |

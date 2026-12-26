@@ -5,8 +5,25 @@ import (
 	"os/exec"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestConfigureGin(t *testing.T) {
+	original := gin.Mode()
+	t.Cleanup(func() { gin.SetMode(original) })
+
+	t.Setenv(gin.EnvGinMode, "")
+	configureGin("development")
+	require.Equal(t, gin.ReleaseMode, gin.Mode())
+
+	t.Setenv(gin.EnvGinMode, "debug")
+	configureGin("development")
+	require.Equal(t, gin.DebugMode, gin.Mode())
+
+	configureGin("production")
+	require.Equal(t, gin.ReleaseMode, gin.Mode())
+}
 
 func TestDatabaseStartupLogs(t *testing.T) {
 	if os.Getenv("INVENTORY_TEST_STARTUP") == "1" {
