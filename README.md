@@ -2,102 +2,140 @@
 
 This Go service uses Gin to serve JSON and GORM to store inventory items in PostgreSQL.
 
-## Run locally
+## Local setup
 
-You need Go 1.23.2 or later, PostgreSQL, and `curl`. Run the commands from the project root, where `go.mod` is located.
+### 1. Install the tools and start PostgreSQL
 
-### 1. Install and start the PostgreSQL server
-
-Choose the commands for your operating system. If PostgreSQL is already running, skip to the readiness check below.
+You need Git, Go 1.23.2 or later, PostgreSQL, and `curl`. Choose the setup for your operating system. If the tools are installed and PostgreSQL is running, skip to the version and readiness checks.
 
 **macOS with [Homebrew](https://brew.sh/)**
 
+On a new Mac using the default zsh shell, run these commands in Terminal. The last two lines make the PostgreSQL tools available in this and future terminals. Add the line to `~/.zshrc` only once.
+
 ```sh
-brew install postgresql@19
+brew install git go postgresql@19
 brew services start postgresql@19
-export PATH="$(brew --prefix postgresql@19)/bin:$PATH"
+echo 'export PATH="$(brew --prefix postgresql@19)/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
 ```
 
-If you already use another Homebrew version, substitute its formula name in the commands above. The `PATH` setting applies to the current terminal.
+If you already use another Homebrew version of PostgreSQL, substitute its formula name for `postgresql@19`.
 
 **Ubuntu or Debian with systemd**
 
 ```sh
 sudo apt update
-sudo apt install -y postgresql postgresql-client
+sudo apt install -y git golang-go curl postgresql postgresql-client
 sudo systemctl start postgresql
 ```
 
-**Check that PostgreSQL is ready** on either platform.
+**Verify the tools and database server** on either platform.
 
 ```sh
+git --version
+go version
+psql --version
 pg_isready -h 127.0.0.1 -p 5432
 ```
 
+If `go version` is older than 1.23.2, [install a newer Go release](https://go.dev/doc/install) before continuing.
+
 Wait for `127.0.0.1:5432 - accepting connections` before continuing. If you see `no response`, check the service with `brew services list` on macOS or `sudo systemctl status postgresql` on Linux.
 
-### 2. Create the database and verify the login
+### 2. Clone the project and download dependencies
 
-For a fresh installation, run the block for your platform once. If `inventory_db` already exists, skip creation and set `PGUSER` to a role that can create and migrate tables in it.
+```sh
+git clone https://github.com/cajieh/go-inventory-mgt-ap.git
+cd go-inventory-mgt-ap
+go mod download
+```
+
+If you already have a checkout, run `go mod download` from the directory containing `go.mod`. Run the remaining commands from that directory.
+
+### 3. Verify your PostgreSQL login and create the database
+
+Choose a PostgreSQL login role for the API. If you already have one, run `export PGUSER="YOUR_ROLE"` with its actual name and skip to the login check.
 
 **macOS** — Homebrew normally creates a PostgreSQL role matching your macOS username.
 
 ```sh
 export PGUSER="$(whoami)"
-createdb -h 127.0.0.1 -p 5432 inventory_db
 ```
 
-**Ubuntu or Debian** — Create a login role and make it the database owner. Enter a new password when prompted and use it again in step 3.
+**Ubuntu or Debian** — Create a login role once. Enter a new password when prompted and use it again in step 4.
 
 ```sh
 sudo -u postgres createuser --pwprompt inventory_app
-sudo -u postgres createdb --owner=inventory_app inventory_db
 export PGUSER=inventory_app
 ```
 
-In the same terminal, verify the login over TCP using the local API's SSL setting.
+**Check the login** on either platform. Connect to the built-in `postgres` database first, since `inventory_db` may not exist yet. If prompted, enter the PostgreSQL password for the selected role.
 
 ```sh
-PGSSLMODE=disable psql -h 127.0.0.1 -p 5432 -U "$PGUSER" -d inventory_db -c 'SELECT current_user, current_database();'
+PGSSLMODE=disable psql -h 127.0.0.1 -p 5432 -U "$PGUSER" -d postgres -c 'SELECT current_user, current_database();'
 ```
 
-Confirm that the output shows your PostgreSQL role and `inventory_db`. If authentication fails, check the role and its PostgreSQL password before starting the API.
+Confirm that `current_user` shows your role and `current_database` shows `postgres`. If the login fails, [troubleshoot the connection](#troubleshoot-postgresql-login) before continuing.
 
-### 3. Configure the API
+**Create `inventory_db`** in the same terminal. Run only the command for your platform. Skip this step if the database already exists and your role can create and migrate tables in it.
 
-Download the dependencies and copy the configuration template. The copy command leaves any existing `.env` in place.
+On macOS, the Homebrew role normally has permission to create databases.
 
 ```sh
-go mod download
+createdb -h 127.0.0.1 -p 5432 -U "$PGUSER" inventory_db
+```
+
+On Ubuntu or Debian, use the PostgreSQL administrator to assign ownership to the verified role.
+
+```sh
+sudo -u postgres createdb --owner="$PGUSER" inventory_db
+```
+
+### 4. Configure the application
+
+Copy the configuration template in the project root. This command preserves an existing `.env` file.
+
+```sh
 cp -n .env.example .env
 ```
 
-In `.env`, set `DB_USER` to the `current_user` value from step 2. Set `DB_PASSWORD` to the role's password if required. For example, the Linux setup above uses these settings. Replace the password placeholder before starting the API.
+Edit `.env`. Replace `YOUR_ROLE` with the `current_user` value from step 3. Set `DB_PASSWORD` to that role's password, or leave it blank for passwordless local access.
 
 ```dotenv
+ENV=development
+GIN_MODE=release
+PORT=8080
 DB_HOST=127.0.0.1
 DB_PORT=5432
 DB_NAME=inventory_db
-DB_USER=inventory_app
-DB_PASSWORD='YOUR_POSTGRES_PASSWORD'
+DB_USER=YOUR_ROLE
+DB_PASSWORD=
 DB_SSLMODE=disable
 ```
 
-Leave `DB_PASSWORD` blank for passwordless local access. If `DATABASE_URL` is set, it overrides the settings above.
+The tests use a mocked PostgreSQL connection. You only need one database and one `.env` file.
 
-### 4. Start the API and verify the setup
+### 5. Start the app and verify the setup
 
 ```sh
 go run main.go
 ```
 
-The API migrates the `items` table and adds 20 sample items only if the table is empty. Leave it running and open a second terminal.
+The API creates or migrates the `items` table and adds 20 sample items only if the table is empty. Leave it running and open a second terminal. Replace `YOUR_ROLE` below with the same `DB_USER` you set in `.env`.
 
 ```sh
+PGSSLMODE=disable psql -h 127.0.0.1 -p 5432 -U YOUR_ROLE -d inventory_db -c 'SELECT COUNT(*) FROM items;'
 curl -i 'http://localhost:8080/api/v1/inventory?limit=1'
 ```
 
-Expect `HTTP/1.1 200 OK` and a JSON array containing one item on a fresh database. Press Ctrl+C in the first terminal to stop the API. PostgreSQL continues running independently.
+On a fresh database, expect a count of `20` and an HTTP `200 OK` response containing one item because the request sets `limit=1`. Press Ctrl+C in the first terminal to stop the API. PostgreSQL continues running independently.
+
+### Troubleshoot PostgreSQL login
+
+- **Role does not exist** — Verify the PostgreSQL role name. On macOS, try the output of `whoami`. Set `PGUSER` in your terminal and `DB_USER` in `.env` to the same role.
+- **Password authentication failed** — Repeat the login check in step 3 with `-W` to prompt for the role's password. Update `DB_PASSWORD` if necessary.
+- **Database does not exist** — Check `DB_NAME` and run the database creation command in step 3.
+- **The login works but the API cannot connect** — Check for exported variables that override `.env`, especially `DATABASE_URL`. Restart the API after changing the settings.
 
 ### Configuration reference
 
